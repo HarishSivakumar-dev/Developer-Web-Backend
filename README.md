@@ -18,7 +18,9 @@ docker compose ps -a
 docker compose logs seed
 ```
 
-The gateway publishes HTTP on port 8080 by default. Set APP_PORT to change it. Restrict inbound traffic to your HTTPS load balancer or reverse proxy. Only `/api/v1/chat/send` and `/api/email/send` are forwarded. The Java ingestion endpoint and database have no published ports.
+The frontend image is pinned by digest. Its Nginx server serves the portfolio on HTTP port 80 and forwards only `/api/v1/chat/send` and `/api/email/send` to `backend:8080`. Spring and PostgreSQL have no published ports. The frontend starts after the seed job succeeds. Point your HTTPS load balancer or reverse proxy at the frontend port.
+
+When upgrading, replace `APP_PORT` in your existing `.env` with `FRONTEND_PORT=80`. Use `FRONTEND_PORT=8080` to keep the previous host port or run the Vite development proxy. If the old gateway is still running, remove it with `docker compose up -d --build --remove-orphans` after checking that the project has no unrelated orphan containers.
 
 ## Knowledge base and persistence
 
