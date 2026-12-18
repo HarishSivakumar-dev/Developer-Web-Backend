@@ -1,0 +1,67 @@
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: rag
+      POSTGRES_USER: rag
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "rag", "-d", "rag"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  backend:
+    build:
+      context: ./developer-web-backend
+      target: backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/rag
+      SPRING_DATASOURCE_USERNAME: rag
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:?Set GEMINI_API_KEY}
+      BREVO_API_KEY: ${BREVO_API_KEY:?Set BREVO_API_KEY}
+      SPRING_AI_GOOGLE_GENAI_EMBEDDING_APIKEY: ${GEMINI_API_KEY}
+      SPRING_AI_GOOGLE_GENAI_EMBEDDING_TEXT_OPTIONS_MODEL: gemini-embedding-001
+      SPRING_AI_GOOGLE_GENAI_EMBEDDING_TEXT_OPTIONS_DIMENSIONS: "1536"
+      SPRING_WEB_RESOURCES_ADD_MAPPINGS: "false"
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/localhost/8080 && printf \"OPTIONS /api/v1/chat/send HTTP/1.0\\r\\n\\r\\n\" >&3 && grep -qm1 \"^HTTP/1.[01] 200\" <&3'"]
+      interval: 5s
+      timeout: 4s
+      retries: 36
+
+  seed:
+    build:
+      context: ./developer-web-backend
+      target: seed
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      GEMINI_API_KEY: ${GEMINI_API_KEY}
+      PGHOST: db
+      PGDATABASE: rag
+      PGUSER: rag
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+
+  gateway:
+    image: nginx:alpine
+    restart: unless-stopped
+    depends_on:
+      seed:
+        condition: service_completed_successfully
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - "${APP_PORT:-8080}:8080"
+
+volumes:
+  postgres_data:
